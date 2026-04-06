@@ -4,8 +4,8 @@ import { MainLayout } from './components/MainLayout';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { LoginPage } from './pages/LoginPage';
 import { UsersPage } from './pages/admin/UsersPage';
+import { DocumentsPage } from './pages/documents/DocumentsPage';
 
-const DocsPage = () => <div>Страница документов</div>;
 const UnauthorizedPage = () => <div>403 - Доступ заборонено</div>;
 
 const router = createBrowserRouter([
@@ -22,7 +22,7 @@ const router = createBrowserRouter([
           { path: '/', element: <Navigate to="/documents" replace /> },
           { 
             path: '/documents', 
-            element: <DocsPage /> 
+            element: <DocumentsPage /> 
           },
           { 
             path: '/admin/users', 

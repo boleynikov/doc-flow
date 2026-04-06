@@ -11,8 +11,9 @@ export const API_ENDPOINTS = {
   },
   DOCUMENTS: {
     BASE: '/Documents',
-    // Можно добавлять динамические пути функцией
-    GET_BY_ID: (id: string | number) => `/Documents/${id}`,
+    BY_ID: (id: string | number) => `/Documents/${id}`,
+    UPLOAD_AND_ANALYZE: `/Documents/upload-and-analyze`,
+    Download: (id: string | number) => `/Documents/download/${id}`,
   },
   CHAT: {
     MESSAGES: '/Chat/messages',
