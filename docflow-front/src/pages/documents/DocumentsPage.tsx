@@ -1,11 +1,12 @@
 import AddIcon from "@mui/icons-material/Add";
-import EditIcon from "@mui/icons-material/Edit";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import EditIcon from "@mui/icons-material/Edit";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import {
   Box,
   Button,
   Chip,
+  IconButton,
   Paper,
   Skeleton,
   Stack,
@@ -15,10 +16,9 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  Typography,
-  IconButton,
   Tooltip,
-  Avatar,
+  Typography,
+  useTheme,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -27,14 +27,16 @@ import {
   getCoreRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import { useMemo, useState } from "react";
-
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import api from "../../api/api";
-import { useSnack } from "../../store/SnackbarProvider";
-import { DocumentFormModal } from "./DocumentFormModal";
+import { API_ENDPOINTS } from "../../api/endpoints";
 import { DeleteConfirmDialog } from "../../components/common/DeleteConfirmDialog";
 import { type DocumentFormData } from "../../schema/documents/documentSchema";
-import { API_ENDPOINTS } from "../../api/endpoints";
+import { useSnack } from "../../store/SnackbarProvider";
+import { getFileTypeConfig } from "../../utils/fileUtils";
+import { DocumentFormModal } from "./DocumentFormModal";
+import { useAuth } from "../../store/AuthContext";
 
 type DocumentData = DocumentFormData & {
   id: string;
@@ -46,7 +48,7 @@ const columnHelper = createColumnHelper<DocumentData>();
 
 // Мапа кольорів для статусів
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
-  "Створено": { bg: "#EEF2FF", text: "#4F46E5" }, // Indigo
+  Створено: { bg: "#EEF2FF", text: "#4F46E5" }, // Indigo
   "Оброблено AI": { bg: "#daa820", text: "#e6e5ff" }, // Indigo
   "Перевірка керівника": { bg: "#FFF7ED", text: "#EA580C" }, // Orange
   "Затвердження юриста": { bg: "#F0F9FF", text: "#0284C7" }, // Sky
@@ -56,9 +58,18 @@ const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
 export const DocumentsPage = () => {
   const queryClient = useQueryClient();
   const snack = useSnack();
+  const theme = useTheme();
+  const { hasPermission } = useAuth();
+  const deletePermission = hasPermission("docs.edit");
+  const readPermission = hasPermission("docs.read");
+
+  const [searchParams] = useSearchParams();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [editData, setEditData] = useState<DocumentData | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
   const [docToDelete, setDocToDelete] = useState<DocumentData | null>(null);
+
+  const docIdFromUrl = searchParams.get("docId");
 
   // Фечінг документів
   const { data: documents = [], isLoading } = useQuery({
@@ -69,6 +80,16 @@ export const DocumentsPage = () => {
     },
   });
 
+  useEffect(() => {
+    if (docIdFromUrl && documents.length > 0) {
+      const doc = documents.find((d: any) => d.id === docIdFromUrl);
+      if (doc) {
+        setEditData(doc);
+        setIsModalOpen(true);
+      }
+    }
+  }, [docIdFromUrl, documents]);
+
   // Мутації
   const { mutate: upsertDoc, isPending: isSaving } = useMutation({
     mutationFn: (data: DocumentFormData) =>
@@ -76,9 +97,11 @@ export const DocumentsPage = () => {
         ? api.put(API_ENDPOINTS.DOCUMENTS.BY_ID(editData.id), data)
         : api.post(API_ENDPOINTS.DOCUMENTS.BASE, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.DOCUMENTS.BASE] });
-      snack.success(editData ? "Оновлено" : "Створено");
       handleCloseModal();
+      queryClient.invalidateQueries({
+        queryKey: [API_ENDPOINTS.DOCUMENTS.BASE],
+      });
+      snack.success(editData ? "Оновлено" : "Створено");
     },
     onError: () => snack.error("Помилка збереження"),
   });
@@ -86,10 +109,12 @@ export const DocumentsPage = () => {
   const { mutate: deleteDoc, isPending: isDeleting } = useMutation({
     mutationFn: (id: string) => api.delete(API_ENDPOINTS.DOCUMENTS.BY_ID(id)),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.DOCUMENTS.BASE] });
+      queryClient.invalidateQueries({
+        queryKey: [API_ENDPOINTS.DOCUMENTS.BASE],
+      });
       snack.success("Документ видалено");
       setDocToDelete(null);
-    }
+    },
   });
 
   const handleOpenAdd = (event: React.MouseEvent<HTMLElement>) => {
@@ -105,64 +130,61 @@ export const DocumentsPage = () => {
     setAnchorEl(event.currentTarget);
   };
 
-  const handleCloseModal = () => setAnchorEl(null);
+  const handleCloseModal = () => {
+    setAnchorEl(null);
+    setIsModalOpen(false);
+  };
 
   const handleDownload = async (doc: DocumentData) => {
-  try {
-    // 1. Робимо запит через наш налаштований axios instance
-    const response = await api.get(API_ENDPOINTS.DOCUMENTS.Download(doc.id), {
-      responseType: 'blob', // КРИТИЧНО: кажемо axios не намагатися парсити JSON
-    });
+    try {
+      // 1. Робимо запит через наш налаштований axios instance
+      const response = await api.get(API_ENDPOINTS.DOCUMENTS.Download(doc.id), {
+        responseType: "blob", // КРИТИЧНО: кажемо axios не намагатися парсити JSON
+      });
 
-    // 2. Створюємо тимчасове посилання в пам'яті браузера
-    const url = window.URL.createObjectURL(new Blob([response.data]));
-    const link = document.createElement('a');
-    link.href = url;
+      // 2. Створюємо тимчасове посилання в пам'яті браузера
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement("a");
+      link.href = url;
 
-    // 3. Вказуємо ім'я файлу (можна взяти з даних документа)
-    link.setAttribute('download', doc.fileName || `${doc.title}.docx`);
-    
-    // 4. Додаємо в DOM, клікаємо і видаляємо
-    document.body.appendChild(link);
-    link.click();
-    
-    // Чистимо за собою пам'ять
-    link.parentNode?.removeChild(link);
-    window.URL.revokeObjectURL(url);
-    
-    snack.success('Завантаження розпочато');
-  } catch (error) {
-    console.error('Download error:', error);
-    snack.error('Не вдалося завантажити файл');
-  }
-};
+      // 3. Вказуємо ім'я файлу (можна взяти з даних документа)
+      link.setAttribute("download", doc.fileName || `${doc.title}.docx`);
+
+      // 4. Додаємо в DOM, клікаємо і видаляємо
+      document.body.appendChild(link);
+      link.click();
+
+      // Чистимо за собою пам'ять
+      link.parentNode?.removeChild(link);
+      window.URL.revokeObjectURL(url);
+
+      snack.success("Завантаження розпочато");
+    } catch (error) {
+      console.error("Download error:", error);
+      snack.error("Не вдалося завантажити файл");
+    }
+  };
 
   const columns = useMemo(
     () => [
       columnHelper.accessor("title", {
         header: "Назва документа",
-        cell: (info) => (
-          <Stack direction="row" alignItems="center" spacing={2}>
-            <Avatar
-              sx={{
-                bgcolor: "primary.light",
-                width: 32,
-                height: 32,
-                fontSize: "0.8rem",
-              }}
-            >
-              DOC
-            </Avatar>
-            <Box>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                {info.getValue()}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {info.row.original.fileName}
-              </Typography>
-            </Box>
-          </Stack>
-        ),
+        cell: ({ row }) => {
+          const { icon } = getFileTypeConfig(row.original.fileName, theme);
+          return (
+            <Stack direction="row" alignItems="center" spacing={2}>
+              {icon}
+              <Box>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {row.original.title}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {row.original.fileName}
+                </Typography>
+              </Box>
+            </Stack>
+          );
+        },
       }),
       columnHelper.accessor("counterparty", {
         header: "Контрагент",
@@ -214,15 +236,17 @@ export const DocumentsPage = () => {
         header: () => <Box sx={{ textAlign: "right" }}>Дії</Box>,
         cell: ({ row }) => (
           <Stack direction="row" justifyContent="flex-end" spacing={0.5}>
-            <Tooltip title="Завантажити оригінал">
-              <IconButton
-                size="small"
-                onClick={() => handleDownload(row.original)}
-                color="inherit"
-              >
-                <FileDownloadIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
+            {(row.original.fileName && readPermission) && (
+              <Tooltip title="Завантажити оригінал">
+                <IconButton
+                  size="small"
+                  onClick={() => handleDownload(row.original)}
+                  color="inherit"
+                >
+                  <FileDownloadIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
             <Tooltip title="Редагувати">
               <IconButton
                 size="small"
@@ -232,15 +256,17 @@ export const DocumentsPage = () => {
                 <EditIcon fontSize="small" />
               </IconButton>
             </Tooltip>
-            <Tooltip title="Видалити">
-              <IconButton
-                size="small"
-                onClick={() => setDocToDelete(row.original)}
-                color="error"
-              >
-                <DeleteOutlineIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
+            {deletePermission && (
+              <Tooltip title="Видалити">
+                <IconButton
+                  size="small"
+                  onClick={() => setDocToDelete(row.original)}
+                  color="error"
+                >
+                  <DeleteOutlineIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
           </Stack>
         ),
       }),
@@ -322,7 +348,7 @@ export const DocumentsPage = () => {
           </TableHead>
           <TableBody>
             {isLoading
-              ? [...Array(5)].map((_, i) => (
+              ? [...Array(3)].map((_, i) => (
                   <TableRow key={i}>
                     <TableCell colSpan={5}>
                       <Skeleton height={50} />
@@ -351,15 +377,15 @@ export const DocumentsPage = () => {
         </Table>
       </TableContainer>
 
-      {/* Модальні вікна з macOS анімацією Zoom */}
       <DocumentFormModal
-        open={Boolean(anchorEl)}
+        open={isModalOpen || anchorEl !== null}
         onClose={handleCloseModal}
         anchorEl={anchorEl}
         initialData={editData}
         title={editData ? "Редагування документа" : "Новий документ"}
         onSubmit={upsertDoc}
         isPending={isSaving}
+        setEditData={setEditData}
       />
 
       <DeleteConfirmDialog
