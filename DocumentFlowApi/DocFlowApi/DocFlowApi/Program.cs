@@ -7,7 +7,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi.Models; // Добавлено для Swagger
+using Microsoft.OpenApi.Models;
+using OllamaSharp; // Добавлено для Swagger
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +32,18 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 // 4. Сервисы
 builder.Services.AddScoped<AuthService>();
+// 1. Реєструємо клієнт Ollama (вказуємо локальну адресу)
+builder.Services.AddScoped<IOllamaApiClient>(sp => 
+    new OllamaApiClient(new Uri("http://localhost:11434")));
+
+// 2. Реєструємо сервіс парсингу файлів (PDF/DOCX)
+builder.Services.AddScoped<IFileParserService, FileParserService>();
+
+// 3. Реєструємо сервіс сховища файлів
+builder.Services.AddScoped<IFileStorageService, FileStorageService>();
+
+// 4. Реєструємо наш AI сервіс (The Brain)
+builder.Services.AddScoped<DocumentAiService>();
 
 // 5. JWT Аутентификация
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
